@@ -1,0 +1,16 @@
+node_modules/
+coverage/
+dist/
+build/
+*.zip
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+.DS_Store
