@@ -26,10 +26,10 @@ Documento inválido, cliente inexistente e cliente inativo recebem a mesma respo
 
 | Branch | Ambiente | Deploy |
 | --- | --- | --- |
-| `staging` | homologação | automático após merge |
-| `main` | produção | automático após merge |
+| `staging` | homologação | automático a cada push |
+| `main` | produção | automático após merge do Pull Request |
 
-As duas branches são protegidas e alteradas somente por Pull Request.
+`staging` é a branch de trabalho e recebe os commits diretamente; `main` é protegida e recebe alterações somente por Pull Request de `staging`. Nenhuma das duas aceita force push ou deleção.
 
 ## Repositórios relacionados
 
