@@ -14,7 +14,9 @@
     "test:integration": "node --test --test-concurrency=1 \"test/integration/**/*.test.js\"",
     "test:coverage": "node --test --test-concurrency=1 --experimental-test-coverage --test-coverage-include=\"src/**\" --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 \"test/**/*.test.js\"",
     "check": "npm run lint && npm run test:coverage",
-    "local:secrets": "node scripts/create-local-secrets.js"
+    "local:secrets": "node scripts/create-local-secrets.js",
+    "package": "node scripts/package.js",
+    "smoke": "node scripts/smoke.js"
   },
   "dependencies": {
     "@aws-sdk/client-secrets-manager": "^3.1196.0",

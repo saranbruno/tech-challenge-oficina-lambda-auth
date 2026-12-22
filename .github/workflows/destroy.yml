@@ -1,0 +1,72 @@
+name: Destroy
+
+on:
+  workflow_dispatch:
+    inputs:
+      stack:
+        description: Stack a destruir (homolog a partir de staging; production a partir de main)
+        type: choice
+        required: true
+        options:
+          - homolog
+          - production
+      confirmation:
+        description: Repita o nome do stack para confirmar
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-2
+  STATE_PREFIX: lambda-auth
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+jobs:
+  destroy:
+    name: Destruir ${{ inputs.stack }}
+    if: inputs.confirmation == inputs.stack
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.stack }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+      TF_VAR_state_bucket: ${{ secrets.TF_STATE_BUCKET }}
+      STACK: ${{ inputs.stack }}
+    steps:
+      - name: Obter codigo
+        uses: actions/checkout@v7
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Empacotar a Function
+        run: npm run package
+
+      - name: Configurar Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.16.5
+          terraform_wrapper: false
+
+      - name: Autenticar na AWS
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Destruir stack
+        run: |
+          terraform -chdir="infra/environments/$STACK" init -backend-config="bucket=$TF_STATE_BUCKET" -backend-config="key=$STATE_PREFIX/$STACK/terraform.tfstate"
+          terraform -chdir="infra/environments/$STACK" destroy -auto-approve -lock-timeout=5m -no-color

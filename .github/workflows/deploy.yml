@@ -1,0 +1,173 @@
+name: Deploy
+
+on:
+  pull_request:
+    branches:
+      - main
+      - staging
+  push:
+    branches:
+      - staging
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-2
+  STATE_PREFIX: lambda-auth
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+jobs:
+  tests:
+    name: Testes da Function
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  validate:
+    name: Validar Terraform
+    runs-on: ubuntu-latest
+    steps:
+      - name: Obter codigo
+        uses: actions/checkout@v7
+
+      - name: Configurar Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.16.5
+          terraform_wrapper: false
+
+      - name: Configurar tflint
+        uses: terraform-linters/setup-tflint@v6
+        with:
+          tflint_version: v0.66.0
+
+      - name: Verificar formatacao
+        run: terraform fmt -check -recursive infra
+
+      - name: Validar stacks
+        run: |
+          set -euo pipefail
+          find infra -name versions.tf -not -path '*/.terraform/*' -printf '%h\n' | sort | while read -r dir; do
+            terraform -chdir="$dir" init -backend=false
+            terraform -chdir="$dir" validate
+          done
+
+      - name: Inicializar tflint
+        run: tflint --init
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - name: Executar tflint
+        run: tflint --chdir=infra --recursive --config="$GITHUB_WORKSPACE/.tflint.hcl" --format compact
+
+  plan:
+    name: Plan ${{ github.base_ref == 'main' && 'production' || 'homolog' }}
+    if: github.event_name == 'pull_request'
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+      TF_VAR_state_bucket: ${{ secrets.TF_STATE_BUCKET }}
+      STACK: ${{ github.base_ref == 'main' && 'production' || 'homolog' }}
+    steps:
+      - name: Obter codigo
+        uses: actions/checkout@v7
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Empacotar a Function
+        run: npm run package
+
+      - name: Configurar Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.16.5
+          terraform_wrapper: false
+
+      - name: Autenticar na AWS
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Planejar
+        run: |
+          terraform -chdir="infra/environments/$STACK" init -backend-config="bucket=$TF_STATE_BUCKET" -backend-config="key=$STATE_PREFIX/$STACK/terraform.tfstate"
+          terraform -chdir="infra/environments/$STACK" plan -lock=false -no-color
+
+  deploy:
+    name: Deploy ${{ github.ref == 'refs/heads/main' && 'producao' || 'homologacao' }}
+    if: github.event_name == 'push'
+    needs:
+      - tests
+      - validate
+    runs-on: ubuntu-latest
+    environment: ${{ github.ref == 'refs/heads/main' && 'production' || 'homolog' }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+      TF_VAR_state_bucket: ${{ secrets.TF_STATE_BUCKET }}
+      STACK: ${{ github.ref == 'refs/heads/main' && 'production' || 'homolog' }}
+    steps:
+      - name: Obter codigo
+        uses: actions/checkout@v7
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Empacotar a Function
+        run: npm run package
+
+      - name: Configurar Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.16.5
+          terraform_wrapper: false
+
+      - name: Autenticar na AWS
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Aplicar
+        run: |
+          terraform -chdir="infra/environments/$STACK" init -backend-config="bucket=$TF_STATE_BUCKET" -backend-config="key=$STATE_PREFIX/$STACK/terraform.tfstate"
+          terraform -chdir="infra/environments/$STACK" plan -lock-timeout=5m -no-color -out=tfplan
+          terraform -chdir="infra/environments/$STACK" apply -lock-timeout=5m -no-color tfplan
+
+      - name: Validar ponta a ponta pelo API Gateway
+        run: |
+          API_ENDPOINT="$(terraform -chdir="infra/environments/$STACK" output -raw api_endpoint)"
+          JWT_AUDIENCE="$(terraform -chdir="infra/environments/$STACK" output -raw jwt_audience)"
+          ADMIN_PASSWORD="$(aws secretsmanager get-secret-value --secret-id "tc-oficina/$STACK/app" --query SecretString --output text | node -e 'let data = ""; process.stdin.on("data", (chunk) => { data += chunk; }).on("end", () => process.stdout.write(JSON.parse(data).ADMIN_PASSWORD));')"
+          echo "::add-mask::$ADMIN_PASSWORD"
+          export API_ENDPOINT JWT_AUDIENCE ADMIN_PASSWORD
+          npm run -s smoke | tee "$RUNNER_TEMP/smoke.txt"
+          {
+            echo "### Ponta a ponta em $STACK"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/smoke.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

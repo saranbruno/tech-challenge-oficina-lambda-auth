@@ -15,3 +15,5 @@ build/
 crash.log
 .DS_Store
 .local/
+.build/
+*.tfvars
