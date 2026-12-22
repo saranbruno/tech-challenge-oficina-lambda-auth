@@ -1,0 +1,29 @@
+{
+  "name": "tech-challenge-oficina-lambda-auth",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Function de autenticacao do cliente da oficina por CPF ou CNPJ com emissao de JWT RS256",
+  "type": "module",
+  "main": "src/handler.js",
+  "engines": {
+    "node": ">=22.13 <23"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "test": "node --test \"test/unit/**/*.test.js\"",
+    "test:integration": "node --test --test-concurrency=1 \"test/integration/**/*.test.js\"",
+    "test:coverage": "node --test --test-concurrency=1 --experimental-test-coverage --test-coverage-include=\"src/**\" --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 \"test/**/*.test.js\"",
+    "check": "npm run lint && npm run test:coverage",
+    "local:secrets": "node scripts/create-local-secrets.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-secrets-manager": "^3.1196.0",
+    "jose": "^6.3.1",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1"
+  }
+}

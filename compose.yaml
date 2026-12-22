@@ -1,0 +1,44 @@
+name: tc-oficina-auth
+
+services:
+  postgres:
+    image: postgres:18.4
+    environment:
+      POSTGRES_DB: oficina
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - ./scripts/local-database.sql:/docker-entrypoint-initdb.d/local-database.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d oficina"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  test:
+    build:
+      context: .
+      target: test
+    environment:
+      TEST_DATABASE_URL: postgres://postgres:postgres@postgres:5432/oficina
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  function:
+    build:
+      context: .
+      target: runtime
+    environment:
+      JWT_ISSUER: http://localhost:9000
+      JWT_AUDIENCE: tech-challenge-oficina-api
+      DATABASE_SECRET_ID: local/database/auth
+      SIGNING_KEY_SECRET_ID: local/auth/signing-key
+      SECRETS_FILE: /var/task/.local/secrets.json
+    volumes:
+      - ./.local:/var/task/.local:ro
+    ports:
+      - "127.0.0.1:9000:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
