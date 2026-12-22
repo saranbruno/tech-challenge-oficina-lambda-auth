@@ -14,3 +14,4 @@ build/
 *.tfplan
 crash.log
 .DS_Store
+.local/
